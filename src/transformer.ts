@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import vm from "node:vm";
 import type { PluggableList, Plugin } from "unified";
 import type { Code, Html, Root as MdastRoot } from "mdast";
@@ -48,13 +49,90 @@ function parsePositiveNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+const IFRAME_MOBILE_HEAD = `<meta name="viewport" content="width=device-width, initial-scale=1">
+<style data-quartz-lotus-mobile>
+*, *::before, *::after { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: hidden; }
+svg, canvas, img { max-width: 100%; height: auto; }
+@media (max-width: 520px) {
+  body { padding: 8px !important; }
+  .row, .controls, .ctrl, .top, .bar, .toolbar,
+  [style*="flex-wrap: nowrap"], [style*="flex-wrap:nowrap"] {
+    flex-wrap: wrap !important;
+  }
+  input[type="range"], select, button { max-width: 100%; min-width: 0; }
+  .grid, .cards, .stats, .layout, .panel-grid, .cols, .two-col, .three-col {
+    grid-template-columns: 1fr !important;
+  }
+  [style*="grid-template-columns"] {
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)) !important;
+  }
+}
+</style>`;
+
+function buildIframeResizeScript(frameId: string): string {
+  return `<script data-quartz-lotus-resize>
+(() => {
+  const id = ${JSON.stringify(frameId)};
+  let last = 0;
+  function send() {
+    const body = document.body;
+    const doc = document.documentElement;
+    const h = Math.max(
+      body ? body.scrollHeight : 0,
+      body ? body.offsetHeight : 0,
+      doc ? doc.scrollHeight : 0
+    );
+    if (h > 0 && Math.abs(h - last) > 1) {
+      last = h;
+      try {
+        window.parent.postMessage({ type: "quartz-lotus-resize", id, height: h }, "*");
+      } catch (_) {}
+    }
+  }
+  if (typeof ResizeObserver !== "undefined" && document.body) {
+    new ResizeObserver(send).observe(document.body);
+  }
+  window.addEventListener("load", send);
+  window.addEventListener("resize", send);
+  setTimeout(send, 60);
+  setTimeout(send, 300);
+})();
+</script>`;
+}
+
+function enhanceHtmlWidget(html: string, frameId: string): string {
+  const resizeScript = buildIframeResizeScript(frameId);
+  const hasHtmlShell = /<html[\s>]/i.test(html) || /<!doctype/i.test(html);
+
+  if (!hasHtmlShell) {
+    return `<!doctype html><html><head><meta charset="utf-8">${IFRAME_MOBILE_HEAD}</head><body>${html}${resizeScript}</body></html>`;
+  }
+
+  let out = html;
+  if (/<head[\s>]/i.test(out)) {
+    out = out.replace(/<head([\s>])/i, `<head$1${IFRAME_MOBILE_HEAD}`);
+  } else {
+    out = IFRAME_MOBILE_HEAD + out;
+  }
+
+  if (/<\/body>/i.test(out)) {
+    out = out.replace(/<\/body>/i, `${resizeScript}</body>`);
+  } else {
+    out += resizeScript;
+  }
+  return out;
+}
+
 function evaluateLotusBlock(code: string, defaultHeight: number): CapturedDisplay[] {
   const displays: CapturedDisplay[] = [];
 
   const display = {
-    mime(bundle: Record<string, unknown> | string, maybeValue?: unknown, maybeOpts?: DisplayOptions) {
-      // Support standard Lotus display.mime({ "text/html": ... }, opts)
-      // and gracefully tolerate 3-arg display.mime("text/html", html, opts).
+    mime(
+      bundle: Record<string, unknown> | string,
+      maybeValue?: unknown,
+      maybeOpts?: DisplayOptions,
+    ) {
       if (typeof bundle === "string") {
         const opts = maybeOpts ?? {};
         const height = parsePositiveNumber(opts.height) ?? defaultHeight;
@@ -67,7 +145,9 @@ function evaluateLotusBlock(code: string, defaultHeight: number): CapturedDispla
       }
 
       if (!bundle || typeof bundle !== "object") return;
-      const opts = (maybeValue && typeof maybeValue === "object" ? maybeValue : {}) as DisplayOptions;
+      const opts = (
+        maybeValue && typeof maybeValue === "object" ? maybeValue : {}
+      ) as DisplayOptions;
       const height = parsePositiveNumber(opts.height) ?? defaultHeight;
 
       if (typeof bundle["text/html"] === "string") {
@@ -96,9 +176,7 @@ function evaluateLotusBlock(code: string, defaultHeight: number): CapturedDispla
     },
     jsxgraph(cfg: Record<string, unknown> = {}, opts: DisplayOptions = {}) {
       const height =
-        parsePositiveNumber(opts.height) ??
-        parsePositiveNumber(cfg?.height) ??
-        defaultHeight;
+        parsePositiveNumber(opts.height) ?? parsePositiveNumber(cfg?.height) ?? defaultHeight;
       displays.push({
         kind: "jsxgraph",
         title: opts.title ?? (typeof cfg?.title === "string" ? cfg.title : undefined),
@@ -152,15 +230,20 @@ function renderDisplaysHtml(
 ): string {
   const parts: string[] = [];
   let hasJsxGraph = false;
+  const baseHash = crypto.createHash("sha1").update(rawCode).digest("hex").slice(0, 10);
 
-  for (const item of displays) {
+  for (let i = 0; i < displays.length; i++) {
+    const item = displays[i];
+    if (!item) continue;
     const titleHtml = item.title
       ? `<div class="quartz-lotus-title">${escapeHtml(item.title)}</div>`
       : "";
 
     if (item.kind === "html") {
+      const frameId = `ql-${baseHash}-${i}`;
+      const enhanced = enhanceHtmlWidget(item.html, frameId);
       parts.push(
-        `<div class="quartz-lotus-widget">${titleHtml}<iframe class="quartz-lotus-iframe" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" loading="lazy" style="height:${item.height}px" srcdoc="${escapeAttr(item.html)}"></iframe></div>`,
+        `<div class="quartz-lotus-widget">${titleHtml}<iframe class="quartz-lotus-iframe" data-lotus-frame="${frameId}" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" loading="lazy" style="height:${item.height}px" srcdoc="${escapeAttr(enhanced)}"></iframe></div>`,
       );
     } else if (item.kind === "svg") {
       parts.push(
@@ -168,13 +251,13 @@ function renderDisplaysHtml(
       );
     } else if (item.kind === "jsxgraph") {
       hasJsxGraph = true;
+      const clampedHeight = `clamp(280px, 85vw, ${item.height}px)`;
       parts.push(
-        `<div class="quartz-lotus-widget quartz-lotus-jsxgraph-widget">${titleHtml}<div class="quartz-lotus-jsxgraph-host" data-height="${item.height}" style="height:${item.height}px"></div><script type="application/x-lotus-jsxgraph">${escapeScriptBody(rawCode)}</script></div>`,
+        `<div class="quartz-lotus-widget quartz-lotus-jsxgraph-widget">${titleHtml}<div class="quartz-lotus-jsxgraph-host" data-height="${item.height}" style="height:${clampedHeight}"></div><script type="application/x-lotus-jsxgraph">${escapeScriptBody(rawCode)}</script></div>`,
       );
     }
   }
 
-  // Avoid duplicating the JSXGraph script if a single block called display.jsxgraph multiple times
   if (hasJsxGraph && displays.filter((d) => d.kind === "jsxgraph").length > 1) {
     const first = displays.find((d) => d.kind === "jsxgraph") as Extract<
       CapturedDisplay,
@@ -183,8 +266,9 @@ function renderDisplaysHtml(
     const titleHtml = first.title
       ? `<div class="quartz-lotus-title">${escapeHtml(first.title)}</div>`
       : "";
+    const clampedHeight = `clamp(280px, 85vw, ${first.height}px)`;
     return [
-      `<div class="quartz-lotus-widget quartz-lotus-jsxgraph-widget">${titleHtml}<div class="quartz-lotus-jsxgraph-host" data-height="${first.height}" style="height:${first.height}px"></div><script type="application/x-lotus-jsxgraph">${escapeScriptBody(rawCode)}</script></div>`,
+      `<div class="quartz-lotus-widget quartz-lotus-jsxgraph-widget">${titleHtml}<div class="quartz-lotus-jsxgraph-host" data-height="${first.height}" style="height:${clampedHeight}"></div><script type="application/x-lotus-jsxgraph">${escapeScriptBody(rawCode)}</script></div>`,
       renderCodeDetails(rawCode, options.showCode),
     ]
       .filter(Boolean)
@@ -234,6 +318,21 @@ function buildClientRuntime(jsxgraphVersion: string): string {
   const JXG_CSS = ${JSON.stringify(cssUrl)};
   let jxgPromise = null;
 
+  if (!window.__quartzLotusMsgBound) {
+    window.__quartzLotusMsgBound = true;
+    window.addEventListener('message', (ev) => {
+      const data = ev && ev.data;
+      if (!data || data.type !== 'quartz-lotus-resize' || typeof data.id !== 'string') return;
+      const h = Number(data.height);
+      if (!Number.isFinite(h) || h <= 0) return;
+      const frame = document.querySelector('iframe[data-lotus-frame="' + CSS.escape(data.id) + '"]');
+      if (frame) {
+        const clamped = Math.max(120, Math.min(2400, Math.ceil(h) + 6));
+        frame.style.height = clamped + 'px';
+      }
+    });
+  }
+
   function loadJsxGraph() {
     if (window.JXG && window.JXG.JSXGraph) return Promise.resolve(window.JXG);
     if (jxgPromise) return jxgPromise;
@@ -268,6 +367,7 @@ function buildClientRuntime(jsxgraphVersion: string): string {
     }
 
     const activeBoards = [];
+    const observers = [];
 
     widgets.forEach((widget, idx) => {
       const host = widget.querySelector('.quartz-lotus-jsxgraph-host');
@@ -285,8 +385,7 @@ function buildClientRuntime(jsxgraphVersion: string): string {
           const id = 'ql-jxg-' + Date.now() + '-' + idx + '-' + Math.random().toString(36).slice(2, 7);
           box.id = id;
           box.className = 'jxgbox quartz-lotus-jsxgraph-box';
-          const h = (opts && opts.height) || (cfg && cfg.height) || Number(host.dataset.height) || 420;
-          box.style.height = h + 'px';
+          box.style.height = '100%';
           box.style.width = '100%';
           host.appendChild(box);
 
@@ -321,6 +420,17 @@ function buildClientRuntime(jsxgraphVersion: string): string {
               console.warn('[quartz-lotus] JSXGraph create error:', obj.type, e);
             }
           }
+
+          if (typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => {
+              const rect = host.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0 && typeof board.resizeContainer === 'function') {
+                board.resizeContainer(Math.round(rect.width), Math.round(rect.height));
+              }
+            });
+            ro.observe(host);
+            observers.push(ro);
+          }
         },
       };
 
@@ -335,10 +445,11 @@ function buildClientRuntime(jsxgraphVersion: string): string {
 
     if (typeof window.addCleanup === 'function') {
       window.addCleanup(() => {
+        for (const ro of observers) {
+          try { ro.disconnect(); } catch (_) {}
+        }
         for (const b of activeBoards) {
-          try {
-            JXG.JSXGraph.freeBoard(b);
-          } catch (_) {}
+          try { JXG.JSXGraph.freeBoard(b); } catch (_) {}
         }
       });
     }
@@ -363,6 +474,7 @@ const LOTUS_CSS = `
   overflow: hidden;
   background: var(--light);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  max-width: 100%;
 }
 .quartz-lotus-title {
   padding: 0.55rem 0.9rem;
@@ -371,22 +483,27 @@ const LOTUS_CSS = `
   color: var(--darkgray);
   background: var(--lightgray);
   border-bottom: 1px solid var(--lightgray);
+  word-break: break-word;
 }
 .quartz-lotus-iframe {
   display: block;
   width: 100%;
   border: 0;
   background: #ffffff;
+  transition: height 120ms ease;
 }
 .quartz-lotus-jsxgraph-host {
   width: 100%;
   background: #ffffff;
+  touch-action: none;
 }
 .quartz-lotus-jsxgraph-box {
   width: 100%;
+  height: 100%;
   border: 0 !important;
   border-radius: 0 !important;
   background: #ffffff;
+  touch-action: none;
 }
 .quartz-lotus-source {
   margin: -0.75rem 0 1.25rem 0;

@@ -29,6 +29,9 @@ describe("Lotus Quartz v5 Transformer", () => {
     const node = tree.children[0] as Html;
     expect(node.type).toBe("html");
     expect(node.value).toContain("quartz-lotus-iframe");
+    expect(node.value).toContain("data-lotus-frame=");
+    expect(node.value).toContain("quartz-lotus-resize");
+    expect(node.value).toContain("viewport");
     expect(node.value).toContain("Demo Widget");
     expect(node.value).toContain("height:320px");
     expect(node.value).toContain("Hello Lotus");
@@ -48,7 +51,7 @@ describe("Lotus Quartz v5 Transformer", () => {
     expect(node.value).toContain("quartz-lotus-jsxgraph-host");
     expect(node.value).toContain('type="application/x-lotus-jsxgraph"');
     expect(node.value).toContain("Parabola");
-    expect(node.value).toContain("height:400px");
+    expect(node.value).toContain("clamp(280px, 85vw, 400px)");
   });
 
   it("leaves non-Lotus code blocks untouched", () => {
