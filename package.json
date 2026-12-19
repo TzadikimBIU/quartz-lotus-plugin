@@ -1,29 +1,26 @@
 {
-  "name": "@quartz-community/plugin-template",
+  "name": "quartz-lotus",
   "version": "0.1.0",
-  "description": "Template repository for Quartz community plugins.",
+  "description": "Quartz v5 transformer plugin for interactive Lotus obsidian-js displays (HTML widgets and JSXGraph boards).",
   "type": "module",
   "license": "MIT",
-  "author": "Quartz Community",
-  "homepage": "https://quartz.jzhao.xyz",
+  "author": "Thomy-G",
   "repository": {
     "type": "git",
-    "url": "https://github.com/quartz-community/plugin-template"
+    "url": "https://github.com/TzadikimBIU/quartz-lotus-plugin"
   },
   "keywords": [
     "quartz",
     "quartz-plugin",
-    "plugin-template",
-    "remark",
-    "rehype",
-    "mdast",
-    "hast"
+    "lotus",
+    "obsidian",
+    "jsxgraph",
+    "interactive"
   ],
   "files": [
     "dist",
     "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
+    "LICENSE"
   ],
   "exports": {
     ".": {
@@ -33,10 +30,6 @@
     "./types": {
       "types": "./dist/types.d.ts",
       "import": "./dist/types.js"
-    },
-    "./components": {
-      "types": "./dist/components/index.d.ts",
-      "import": "./dist/components/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -50,9 +43,7 @@
     "format": "prettier . --check",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run lint && npm run format && npm run test",
-    "release": "npm run build && changeset publish",
-    "prepublishOnly": "npm run build"
+    "check": "npm run typecheck && npm run test"
   },
   "peerDependencies": {
     "preact": "^10.0.0",
@@ -60,7 +51,7 @@
   },
   "peerDependenciesMeta": {
     "preact": {
-      "optional": false
+      "optional": true
     },
     "vfile": {
       "optional": true
@@ -71,21 +62,11 @@
     "@quartz-community/utils": "^1.1.1"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.29.0",
     "@types/hast": "^3.0.4",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.10.0",
-    "@typescript-eslint/eslint-plugin": "^7.18.0",
-    "@typescript-eslint/parser": "^7.18.0",
-    "eslint": "^8.57.0",
-    "eslint-config-prettier": "^9.1.0",
-    "hast-util-to-jsx-runtime": "^2.3.6",
-    "mdast-util-find-and-replace": "^3.0.2",
     "preact": "^10.28.2",
-    "prettier": "^3.6.2",
-    "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "remark-stringify": "^11.0.0",
     "sass": "^1.97.3",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3",
@@ -95,48 +76,23 @@
     "vitest": "^2.1.9"
   },
   "quartz": {
-    "name": "plugin-template",
-    "displayName": "Plugin Template",
+    "name": "lotus",
+    "displayName": "Lotus",
     "category": "transformer",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "quartzVersion": ">=5.0.0",
     "dependencies": [],
-    "defaultOrder": 50,
+    "defaultOrder": 25,
     "defaultEnabled": true,
-    "defaultOptions": {},
-    "optionSchema": {
-      "highlightToken": {
-        "type": "enum",
-        "values": [
-          "==",
-          "**",
-          "~~"
-        ]
-      }
-    },
-    "components": {
-      "ExampleComponent": {
-        "displayName": "Example Component",
-        "defaultPosition": "right",
-        "defaultPriority": 50
-      }
-    },
-    "capabilities": {
-      "optional": {
-        "events": [
-          {
-            "name": "popover",
-            "reason": "example components inside popover previews are not set up (Quartz < 5.6, or popovers disabled)"
-          }
-        ]
-      }
+    "defaultOptions": {
+      "languages": ["obsidian-js", "lotus-js"],
+      "showCode": false,
+      "defaultHeight": 420,
+      "jsxgraphVersion": "1.12.2"
     }
   },
   "engines": {
     "node": ">=22",
     "npm": ">=10.9.2"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }
