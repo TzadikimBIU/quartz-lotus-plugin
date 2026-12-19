@@ -52,10 +52,11 @@ function parsePositiveNumber(value: unknown): number | undefined {
 const IFRAME_MOBILE_HEAD = `<meta name="viewport" content="width=device-width, initial-scale=1">
 <style data-quartz-lotus-mobile>
 *, *::before, *::after { box-sizing: border-box; }
-html, body { max-width: 100%; overflow-x: hidden; }
+html, body { max-width: 100%; height: auto !important; min-height: 0 !important; overflow-x: hidden; margin: 0; }
+#__ql_root { display: flow-root; width: 100%; }
 svg, canvas, img { max-width: 100%; height: auto; }
 @media (max-width: 520px) {
-  body { padding: 8px !important; }
+  #__ql_root { padding: 6px; }
   .row, .controls, .ctrl, .top, .bar, .toolbar,
   [style*="flex-wrap: nowrap"], [style*="flex-wrap:nowrap"] {
     flex-wrap: wrap !important;
@@ -75,14 +76,24 @@ function buildIframeResizeScript(frameId: string): string {
 (() => {
   const id = ${JSON.stringify(frameId)};
   let last = 0;
+  function getRoot() {
+    let root = document.getElementById("__ql_root");
+    if (!root && document.body) {
+      root = document.createElement("div");
+      root.id = "__ql_root";
+      const children = Array.from(document.body.childNodes);
+      for (const child of children) {
+        if (child.nodeType === 1 && child.tagName === "SCRIPT") continue;
+        root.appendChild(child);
+      }
+      document.body.insertBefore(root, document.body.firstChild);
+    }
+    return root;
+  }
   function send() {
-    const body = document.body;
-    const doc = document.documentElement;
-    const h = Math.max(
-      body ? body.scrollHeight : 0,
-      body ? body.offsetHeight : 0,
-      doc ? doc.scrollHeight : 0
-    );
+    const root = getRoot();
+    if (!root) return;
+    const h = Math.ceil(root.getBoundingClientRect().height);
     if (h > 0 && Math.abs(h - last) > 1) {
       last = h;
       try {
@@ -90,13 +101,21 @@ function buildIframeResizeScript(frameId: string): string {
       } catch (_) {}
     }
   }
-  if (typeof ResizeObserver !== "undefined" && document.body) {
-    new ResizeObserver(send).observe(document.body);
+  function init() {
+    const root = getRoot();
+    if (root && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(send).observe(root);
+    }
+    send();
+    setTimeout(send, 80);
+    setTimeout(send, 350);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
   }
   window.addEventListener("load", send);
-  window.addEventListener("resize", send);
-  setTimeout(send, 60);
-  setTimeout(send, 300);
 })();
 </script>`;
 }
@@ -106,7 +125,7 @@ function enhanceHtmlWidget(html: string, frameId: string): string {
   const hasHtmlShell = /<html[\s>]/i.test(html) || /<!doctype/i.test(html);
 
   if (!hasHtmlShell) {
-    return `<!doctype html><html><head><meta charset="utf-8">${IFRAME_MOBILE_HEAD}</head><body>${html}${resizeScript}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8">${IFRAME_MOBILE_HEAD}</head><body><div id="__ql_root">${html}</div>${resizeScript}</body></html>`;
   }
 
   let out = html;
@@ -327,7 +346,7 @@ function buildClientRuntime(jsxgraphVersion: string): string {
       if (!Number.isFinite(h) || h <= 0) return;
       const frame = document.querySelector('iframe[data-lotus-frame="' + CSS.escape(data.id) + '"]');
       if (frame) {
-        const clamped = Math.max(120, Math.min(2400, Math.ceil(h) + 6));
+        const clamped = Math.max(120, Math.min(2400, Math.ceil(h) + 2));
         frame.style.height = clamped + 'px';
       }
     });
